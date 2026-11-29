@@ -22,7 +22,7 @@ if not GOOGLE_API_KEY:
 genai.configure(api_key=GOOGLE_API_KEY)
 
 from grammar_checker import check_grammar
-from history_manager import load_history, save_to_history, get_used_themes
+import story_guard
 from cleanup import cleanup
 from languages import DEFAULT_LANGUAGE, LANGUAGES, normalize_language, text_key, title_key
 
@@ -30,7 +30,7 @@ from languages import DEFAULT_LANGUAGE, LANGUAGES, normalize_language, text_key,
 SIMPLE_WEIGHT = 0.7
 
 
-def generate_story_concept(level="A1", theme_category=None, custom_topic=None, page_count=10, custom_setting=None, grammar_feedback=None, language=DEFAULT_LANGUAGE, simple=False):
+def generate_story_concept(level="A1", theme_category=None, custom_topic=None, page_count=10, custom_setting=None, grammar_feedback=None, language=DEFAULT_LANGUAGE, simple=False, taken=None):
     """Generates the story structure using Gemini Pro."""
     global _current_theme
     language = normalize_language(language)
@@ -41,10 +41,12 @@ def generate_story_concept(level="A1", theme_category=None, custom_topic=None, p
 
     print(f"Generating {LANGUAGES[language]['name']} story concept for {level} level (theme: {theme_msg}, pages: {page_count}, setting: {custom_setting})...")
     
-    # Load history and used themes
-    history = load_history()
-    used_themes = get_used_themes()
-    
+    # What is already published or claimed (story_guard: the Kielo database and the team's claims, not the
+    # local history.json, Tung 2026-11-28). The prompt lists them as stories not to repeat; the guard
+    # checks the result after this.
+    history = [{"title_en": t.split(": ", 1)[0], "characters": []} for t in (taken or [])]
+    used_themes = []
+
     model = genai.GenerativeModel('gemini-3.5-flash')
     from prompts import get_story_prompt, select_theme
     
@@ -139,6 +141,8 @@ def main(status_callback=None, level="A1", max_retries=5, theme_category=None, c
     parser.add_argument("--picture-check", dest="picture_check", action="store_true",
                         help="After drawing, check every picture against the story and redraw the ones that do not fit "
                              "(off by default: the redraws rarely fixed a page, Tung 2026-11-14)")
+    parser.add_argument("--no-claim", dest="no_claim", action="store_true",
+                        help="Do not claim the story on T-tung-598 (for a test run that will never be uploaded)")
 
     # Check if running from script or module
     try:
@@ -166,6 +170,7 @@ def main(status_callback=None, level="A1", max_retries=5, theme_category=None, c
             simple=False,
             style="level",
             simple_weight=SIMPLE_WEIGHT,
+            no_claim=False,
         )
 
     args.language = normalize_language(args.language)
@@ -177,6 +182,22 @@ def main(status_callback=None, level="A1", max_retries=5, theme_category=None, c
         style = "simple" if random.random() < getattr(args, "simple_weight", SIMPLE_WEIGHT) else "level"
     args.simple = style == "simple"
     log(f"Story style: {'super simple (one short sentence per page)' if args.simple else args.level}")
+
+    # No repeats (story_guard, Tung 2026-11-28): read what is published or claimed in this language, and
+    # stop before spending anything when the given topic is already taken.
+    try:
+        taken = story_guard.taken(args.language)
+        log(f"Story guard: {len(taken)} {LANGUAGES[args.language]['name']} stories published or claimed")
+        if args.topic:
+            topic_text = args.topic + (f" ({args.setting})" if args.setting else "")
+            clash = story_guard.find_clash(topic_text, args.language, taken)
+            if clash:
+                log(f"Stopped: the topic is the same story as '{clash}'. Pick another topic, or set "
+                    "STORY_GUARD_ALLOW=\"<why>\" if it really is different.")
+                return False
+    except story_guard.GuardError as e:
+        log(f"Stopped: the repeat check could not run ({e}).")
+        return False
 
     # Clean up old output before starting
     log("Cleaning up previous output...")
@@ -191,9 +212,21 @@ def main(status_callback=None, level="A1", max_retries=5, theme_category=None, c
 
         log(f"Generating {LANGUAGES[args.language]['name']} story concept for {args.level} level, theme: {theme_label}, pages: {args.pages}, setting: {args.setting} (Attempt {attempt}/{args.max_retries})...")
 
-        story = generate_story_concept(level=args.level, theme_category=args.theme, custom_topic=args.topic, page_count=args.pages, custom_setting=args.setting, grammar_feedback=grammar_feedback, language=args.language, simple=args.simple)
+        story = generate_story_concept(level=args.level, theme_category=args.theme, custom_topic=args.topic, page_count=args.pages, custom_setting=args.setting, grammar_feedback=grammar_feedback, language=args.language, simple=args.simple, taken=taken)
         if not story:
             log("Failed to generate story concept. Retrying...")
+            continue
+
+        # The written story can still drift into a published one (a random theme, or a topic told differently).
+        try:
+            clash = story_guard.find_clash(story_guard.story_text(story)[1], args.language, taken)
+        except story_guard.GuardError as e:
+            log(f"Stopped: the repeat check could not run ({e}).")
+            return False
+        if clash:
+            log(f"The story is the same as '{clash}'. Writing a different one...")
+            grammar_feedback = (f"Write a clearly different story: one about the same main event as '{clash}' "
+                                "is already published.")
             continue
 
         # 2. Verify Grammar
@@ -206,6 +239,11 @@ def main(status_callback=None, level="A1", max_retries=5, theme_category=None, c
             if args.prompts_only:
                 export_prompts(story, args.output_dir, status_callback)
             else:
+                # Claim it before the long drawing step, so another machine does not start the same story.
+                if not getattr(args, "no_claim", False):
+                    title = story.get(f"title_{args.language}") or ""
+                    about = args.topic or story.get("title_en") or ""
+                    story_guard.claim(args.language, f"{title} ({story.get('title_en', '')}): {about}")
                 process_story(story, args.output_dir, status_callback, aspect_ratio=args.aspect_ratio)
                 if getattr(args, "picture_check", False):
                     from story_checker import check_story

@@ -65,3 +65,7 @@ dmypy.json
 
 # Caption-placement analysis cache (text_zone.py)
 .text_zone_cache.json
+
+# Per-language outputs and the story guard's local override log
+output_*/
+.story_guard_overrides.jsonl

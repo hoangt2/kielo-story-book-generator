@@ -451,10 +451,10 @@ def _clean(suggestion, level):
 
 
 def _recent_story_topics():
-    """Topics the user has already turned into books, so we stop offering them."""
+    """Stories already published or claimed (both languages), so we stop offering them."""
     try:
-        from history_manager import get_used_themes
-        return [theme.get("activity", "") for theme in get_used_themes() if theme.get("activity")]
+        import story_guard
+        return [t.split(": ", 1)[0] for lang in ("fi", "sv") for t in story_guard.taken(lang)]
     except Exception:
         return []
 

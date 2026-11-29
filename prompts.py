@@ -197,11 +197,12 @@ LEVEL_CONSTRAINTS = {
 SIMPLE_PAGE_RULES = """
 **SUPER SIMPLE STORY (overrides the length rules above):**
 - Every page, the cover excepted, has EXACTLY ONE sentence: 3-6 words, one clause, no commas, ends with "." "!" or "?".
-- Use only the ~100 most common words of the language, plus the characters' names and one real place name.
+- Use only the ~100 most common words of the language, plus the characters' names and at most one real place name
+  (optional; see the opening rule: never as the first story page).
   Prefer: to be, to have, to go, to come, to see, to eat, to drink, to buy, to like, to want, to sit, to walk,
   colours, numbers, food, weather, family, home, shop, café, park, sea, boat, dog, cat, big, small, good, cold, warm.
 - At most ONE new word per page that a total beginner may not know; reuse words from earlier pages on purpose
-  (repetition is how the learner learns: "Liisa ja Antti ovat Turussa." ... "Liisa ja Antti ovat kahvilassa.").
+  (repetition is how the learner learns: "Liisa ja Antti ovat kahvilassa." ... "Liisa ja Antti ovat puistossa.").
 - Present tense, third person, statements and an occasional simple question. No negation chains, no subordinate clauses.
 - The pictures carry the story; the sentence names what the picture shows. The story still has a start, a small
   surprise or joke, and an ending.
@@ -290,6 +291,15 @@ The user has requested a story about: **{custom_topic}**
         setting_instruction += f"{custom_setting}. (You MUST use this specific setting!)"
     else:
         setting_instruction += "A REAL, specific location in {L['country']} (e.g., {L['location_examples']}, at home, at school, at work, etc.). AVOID repetitive famous tourist spots (like {L['tourist_spot']}) unless specifically requested. Use diverse settings: libraries, parks, suburbs, small towns, nature trails, etc."
+    # Tung, 2026-11-28: "why most story start with someone is at some real place ... okay to mention the
+    # location but not like all the time at the opening". 18 of 41 Finnish and 17 of 24 Swedish published
+    # stories named a city in their first two sentences.
+    setting_instruction += (
+        "\n    The setting is for the pictures; the TEXT does not have to name it. **Opening:** the first story page "
+        "starts with a small moment: what someone does, sees, hears or wants (\"Maya hears a knock.\", \"The oven "
+        "is warm.\"). Do NOT open with where the characters are or a city/date line (\"X and Y are in <city>.\", "
+        "\"It is evening in <city>.\", \"X lives in <city>.\"). Name a city or region at most once in the whole "
+        "story, only where it adds something, and in most stories not at all.")
 
     # One camera framing per page, so the illustrations do not all end up as the
     # same straight-on mid shot (see cinematography.py).

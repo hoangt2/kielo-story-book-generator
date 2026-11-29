@@ -165,12 +165,8 @@ def archive_story():
         # 4. Copy story.pdf
         if os.path.exists("output/story.pdf"):
             shutil.copy2("output/story.pdf", os.path.join(archive_path, "story.pdf"))
-        
-        # Save to history with theme info
-        from history_manager import save_to_history
-        current_theme = get_current_theme()
-        save_to_history(data, theme=current_theme)
-        
+
+        # No history.json any more: what is taken comes from the database and the claims (story_guard).
         return jsonify({"message": "Story archived successfully", "path": archive_path})
     except Exception as e:
         return jsonify({"error": str(e)}), 500

@@ -57,6 +57,24 @@ def existing_titles(cur, schema=SCHEMA):
     return {r[0] for r in cur.fetchall()}
 
 
+def story_guard(story_dir, lang):
+    """Refuse a story that is the same story as a published carousel under another title (Tung, 2026-11-28:
+    "Ensimmäinen lumi" vs the published "Marraskuun ensilumi"). The check lives in the repo's story_guard.py and
+    needs Gemini, which this venv does not have, so it runs with the repo's own venv. STORY_GUARD_ALLOW="<why>"
+    lets a judged-wrong refusal through (recorded by the guard)."""
+    py = os.path.join(REPO, "venv", "bin", "python")
+    if not os.path.exists(py):
+        sys.exit(f"story guard: {py} missing; set up the repo venv (README) so the repeat check can run")
+    r = subprocess.run([py, os.path.join(REPO, "story_guard.py"), lang, "--story", story_dir], cwd=REPO,
+                       capture_output=True, text=True)
+    lines = [l for l in (r.stdout + r.stderr).splitlines() if "FutureWarning" not in l and l.strip()]
+    print("\n".join(l for l in lines if l.lstrip().startswith(("🧭", "✋", "❌", "✅", "⚠️"))))
+    if r.returncode == 1:
+        sys.exit("refused: the same story is already published (see above)")
+    if r.returncode != 0:
+        sys.exit("refused: the repeat check could not run (see above); fix it, or set STORY_GUARD_ALLOW=\"<why>\"")
+
+
 def cmd_status(a):
     have = existing_titles(connect().cursor())
     for d in sorted(glob.glob(os.path.join(REPO, "archives", "fi", "*", "data", "story.json"))):
@@ -128,6 +146,7 @@ def cmd_upload(a):
     conn = connect(readonly=not a.yes); cur = conn.cursor()
     if title in existing_titles(cur, schema):
         sys.exit(f"an image carousel titled {title!r} already exists in {schema}")
+    story_guard(story_dir, lang)
     hashes = [sha256(p) for p in imgs] + [sha256(music)]
     cur.execute("select hash_value, media_id from public.media_hashes where hash_type='sha256' and hash_value = any(%s)", (hashes,))
     dup = cur.fetchall()
