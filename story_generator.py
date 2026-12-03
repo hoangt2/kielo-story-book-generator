@@ -438,27 +438,54 @@ def generate_image_fullbleed(prompt, output_path, character_description="", refe
                              aspect_ratio=None, max_retries=2):
     """
     generate_image, but on 9:16 full-bleed cards a picture that came back inset with white
-    margins is drawn again (up to max_retries more times) so the art fills the page.
-    The last attempt is kept if every try is inset.
+    margins, or on a light page / inside a drawn frame (frame_check.looks_framed), is drawn
+    again (up to max_retries more times) so the art fills the page. If the last try is still
+    framed, frame_check.fill_card crops it to the picture and fills the card with a blurred
+    copy; a spot drawing it cannot fill is listed in images/framed_pages.json for a person to
+    look at before upload (T-khanh-e31).
     """
+    import frame_check
     ok = generate_image(prompt, output_path, character_description, reference_image_path,
                         aspect_ratio=aspect_ratio)
     if not ok or aspect_ratio != "9:16":
         return ok
-    for attempt in range(max_retries):
+
+    def framed():
         try:
-            inset = looks_inset(output_path)
+            return frame_check.looks_framed(output_path) or looks_inset(output_path)
         except Exception as e:
-            print(f"Inset check skipped: {e}")
+            print(f"Frame check skipped: {e}")
+            return False
+
+    for attempt in range(max_retries):
+        if not framed():
             return ok
-        if not inset:
-            return ok
-        print(f"Picture has white margins; drawing it again ({attempt + 1}/{max_retries})...")
+        print(f"Picture is framed or has white margins; drawing it again ({attempt + 1}/{max_retries})...")
         ok = generate_image(prompt, output_path, character_description, reference_image_path,
                             aspect_ratio=aspect_ratio)
         if not ok:
             return ok
+    try:
+        if frame_check.looks_framed(output_path):
+            result = frame_check.fill_card(output_path)
+            print(f"Still framed after {max_retries} redraws: {result}"
+                  + (" (original kept as .framed.png)" if result == "filled" else ""))
+            _note_framed(output_path, result)
+    except Exception as e:
+        print(f"Frame fill skipped: {e}")
     return ok
+
+
+def _note_framed(image_path, result):
+    """images/framed_pages.json: pages that came back framed and what was done, for the upload check."""
+    path = os.path.join(os.path.dirname(image_path), "framed_pages.json")
+    try:
+        notes = json.load(open(path))
+    except (OSError, ValueError):
+        notes = {}
+    notes[os.path.basename(image_path)] = result
+    with open(path, "w") as f:
+        json.dump(notes, f, indent=1)
 
 
 def export_prompts(story, output_dir="output", status_callback=None):

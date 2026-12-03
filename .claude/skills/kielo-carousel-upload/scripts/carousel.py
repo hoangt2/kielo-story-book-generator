@@ -7,7 +7,7 @@ project kielo-backend-prod) via gcloud. It is never printed or stored.
 
 Commands
   status                         archives/ stories and whether each is already a carousel in cms_fi
-  upload STORY_DIR [--music MP3] [--thumb N] [--cefr A1|A2] [--yes]
+  upload STORY_DIR [--music MP3] [--thumb N] [--cefr A1|A2] [--allow-framed] [--yes]
                                  slides = STORY_DIR/images/page_1..N.png (text-free), captions = data/story.json
                                  pages[].text_fi (one cue per slide, 5s, slide 0 = title), music defaults to
                                  STORY_DIR/audio/background_music.mp3. Dry-run unless --yes.
@@ -127,6 +127,13 @@ def prep_audio(src, work, mid):
                    rel="KieloTVAudio", profile="kielotv-audio", files={"original.mp3": "audio/mpeg", "main.mp3": "audio/mpeg"})
 
 
+def framed_slides(imgs):
+    """[(path, sides)] for slides frame_check calls framed (T-khanh-e31)."""
+    sys.path.insert(0, REPO)
+    import frame_check
+    return [(p, n) for p in imgs for n in [frame_check.framed_sides(p)] if n >= frame_check.MIN_SIDES]
+
+
 def cmd_upload(a):
     story_dir = os.path.abspath(a.story_dir)
     music = a.music or os.path.join(story_dir, "audio", "background_music.mp3")
@@ -140,6 +147,12 @@ def cmd_upload(a):
         sys.exit(f"missing images: {missing}")
     if not 1 <= a.thumb <= len(imgs):
         sys.exit(f"--thumb must be 1..{len(imgs)}")
+    framed = framed_slides(imgs)
+    if framed and not a.allow_framed:
+        sys.exit("framed slides (a picture on a light page or in a drawn frame looks broken full screen in KieloTV):\n"
+                 + "\n".join(f"  {os.path.basename(p)}: light band on {n} sides" for p, n in framed)
+                 + f"\nfix: python3 {os.path.join(REPO, 'frame_check.py')} {story_dir} --fix  (crops + blurred fill; "
+                   "a spot drawing it cannot fill needs a redraw), or pass --allow-framed after looking at them")
     lang, schema, brand = a.lang, LANGS[a.lang]["schema"], LANGS[a.lang]["brand"]
     title, desc = story[f"title_{lang}"], story["title_en"]
 
@@ -251,6 +264,7 @@ def main():
     u.add_argument("--lang", default="fi", choices=sorted(LANGS), help="story/content locale: fi -> cms_fi, sv -> cms_sv (default fi)")
     u.add_argument("--thumb", type=int, default=1, help="page number used as thumbnail (default 1 = cover)")
     u.add_argument("--cefr", default="A1", choices=["A1", "A2", "B1", "B2", "C1", "C2"])
+    u.add_argument("--allow-framed", action="store_true", help="upload even if frame_check calls a slide framed")
     u.add_argument("--yes", action="store_true"); u.set_defaults(fn=cmd_upload)
     r = sub.add_parser("rollback"); r.add_argument("record"); r.add_argument("--yes", action="store_true")
     r.set_defaults(fn=cmd_rollback)
